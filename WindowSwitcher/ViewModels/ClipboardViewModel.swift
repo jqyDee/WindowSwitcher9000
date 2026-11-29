@@ -71,6 +71,9 @@ public final class ClipboardViewModel: ObservableObject {
     /// so it moves the entry to the top without replacing its source app.
     private var ownChangeCount: Int?
     private var thumbnails: [ClipItem.ID: NSImage] = [:]
+    /// Preview-sized images of the last few entries viewed, newest last.
+    private var previews: [(id: ClipItem.ID, image: NSImage)] = []
+    private static let previewCacheSize = 8
 
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -207,12 +210,14 @@ public final class ClipboardViewModel: ObservableObject {
     public func remove(_ item: ClipItem) {
         store.remove(id: item.id)
         thumbnails[item.id] = nil
+        previews.removeAll { $0.id == item.id }
         items = store.items
     }
 
     public func clearHistory() {
         store.clear()
         thumbnails = [:]
+        previews = []
         items = []
         selectedIndex = 0
     }
@@ -223,22 +228,45 @@ public final class ClipboardViewModel: ObservableObject {
     }
 
     // MARK: - Images
+    //
+    // Decoding a large screenshot takes long enough to stall the list, so images are decoded off the
+    // main thread, at the size they are shown, and cached: the views show them once they are ready.
 
-    public func image(for item: ClipItem) -> NSImage? {
-        store.imageURL(for: item).flatMap { NSImage(contentsOf: $0) }
-    }
+    /// The list row's thumbnail, if already loaded.
+    public func cachedThumbnail(for item: ClipItem) -> NSImage? { thumbnails[item.id] }
 
-    /// A small, cached version for list rows, so long histories don't decode every full-size image.
-    public func thumbnail(for item: ClipItem, size: CGFloat = 64) -> NSImage? {
+    public func loadThumbnail(for item: ClipItem) async -> NSImage? {
         if let cached = thumbnails[item.id] { return cached }
-        guard let url = store.imageURL(for: item),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceThumbnailMaxPixelSize: size * 2,
-              ] as CFDictionary) else { return nil }
-        let image = NSImage(cgImage: cgImage, size: .zero)
+        guard let image = await Self.decode(store.imageURL(for: item), maxPixelSize: 128) else { return nil }
         thumbnails[item.id] = image
         return image
+    }
+
+    /// The preview's image, if already loaded.
+    public func cachedPreview(for item: ClipItem) -> NSImage? {
+        previews.first { $0.id == item.id }?.image
+    }
+
+    /// `maxPixelSize`: the preview's longer side in pixels; the image is decoded no larger.
+    public func loadPreview(for item: ClipItem, maxPixelSize: CGFloat) async -> NSImage? {
+        if let cached = cachedPreview(for: item) { return cached }
+        guard let image = await Self.decode(store.imageURL(for: item), maxPixelSize: maxPixelSize) else { return nil }
+        previews.removeAll { $0.id == item.id }
+        previews.append((item.id, image))
+        if previews.count > Self.previewCacheSize { previews.removeFirst() }
+        return image
+    }
+
+    private static func decode(_ url: URL?, maxPixelSize: CGFloat) async -> NSImage? {
+        guard let url else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                  ] as CFDictionary) else { return nil }
+            return NSImage(cgImage: cgImage, size: .zero)
+        }.value
     }
 }
