@@ -32,7 +32,8 @@ public final class ClipboardViewModel: ObservableObject {
 
     /// Password managers. Not all of them mark what they copy as concealed (Apple's Passwords app doesn't),
     /// so nothing copied while one of them is frontmost is recorded.
-    private static let ignoredApps: Set<String> = [
+    /// Plain constant data: `nonisolated`, so the app-switch observer can check it on any thread.
+    private nonisolated static let ignoredApps: Set<String> = [
         "com.apple.Passwords", "com.apple.keychainaccess",
         "com.1password.1password", "com.agilebits.onepassword7",
         "com.bitwarden.desktop", "org.keepassxc.keepassxc",

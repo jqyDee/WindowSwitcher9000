@@ -9,6 +9,8 @@ import SwiftUI
 import AppKit
 import KeyboardShortcuts
 
+/// Owns the panel; UI only, so it lives on the main actor.
+@MainActor
 final class FloatingPanelHandler {
     static let shared = FloatingPanelHandler()
     
@@ -134,9 +136,8 @@ extension FloatingPanelHandler {
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.closePanel()
-            }
+            // delivered on the main queue
+            MainActor.assumeIsolated { self?.closePanel() }
         }
     }
 
