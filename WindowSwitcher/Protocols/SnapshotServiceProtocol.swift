@@ -10,5 +10,6 @@ import AppKit
 
 public protocol SnapshotServiceProtocol {
     @MainActor
-    func snapshot(window: Window) async throws -> NSImage
+    /// An image of `window`, scaled down to fit `maxPixelSize` (never scaled up).
+    func snapshot(window: Window, maxPixelSize: CGSize) async throws -> NSImage
 }

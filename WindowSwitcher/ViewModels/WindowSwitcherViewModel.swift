@@ -270,29 +270,31 @@ public final class WindowSwitcherViewModel: ObservableObject {
             return
         }
         
-        let cacheValidityInSeconds = 120.0
-        if let cachedSnapshot = window.cachedSnapshot, abs(cachedSnapshot.createdAt.timeIntervalSinceNow) < cacheValidityInSeconds {
-            previewImage = cachedSnapshot.image
-            return
-        }
-
-        Task { @MainActor in
+        // show what is stored at once, then replace it with a fresh capture
+        previewImage = window.cachedSnapshot?.image
+        snapshotTask?.cancel()
+        snapshotTask = Task { @MainActor in
+            // wait until the selection rests: moving quickly through the list captures only where it stops
+            try? await Task.sleep(for: Self.snapshotSettleDelay)
+            guard !Task.isCancelled else { return }
             do {
-                let img = try await snapshotService.snapshot(window: window)
-                previewImage = img
+                let img = try await snapshotService.snapshot(window: window, maxPixelSize: previewPixelSize)
                 updateCachedSnapshot(for: window, image: img)
                 hasScreenCaptureAccess = true
+                // a capture finishing after the selection moved on must not show in another window's preview
+                guard !Task.isCancelled, isSelected(window) else { return }
+                previewImage = img
             } catch SnapshotError.permissionDenied {
                 hasScreenCaptureAccess = false
             } catch {
-                print("snapshot error: \(error)")
-                if let cached = window.cachedSnapshot {
-                    previewImage = cached.image
-                } else {
-                    previewImage = nil
-                }
+                print("snapshot error: \(error)")  // the stored preview, if any, stays
             }
         }
+    }
+
+    private func isSelected(_ window: Window) -> Bool {
+        guard let selected = displayedWindows[safe: selectedIndex] else { return false }
+        return selected.id == window.id && selected.pid == window.pid
     }
 
     // kind of deprecated
@@ -414,11 +416,29 @@ public final class WindowSwitcherViewModel: ObservableObject {
         }
     }
 
+    private var snapshotTask: Task<Void, Never>?
+    private static let snapshotSettleDelay = Duration.milliseconds(100)
+
+    /// Previews kept for switching back quickly; older ones are dropped and captured again when needed.
+    private static let maxCachedSnapshots = 10
+
+    /// The preview area in pixels, which snapshots are captured to fit.
+    private var previewPixelSize: CGSize {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        return CGSize(width: panelWidth * previewWidthPercentage * scale, height: panelHeight * scale)
+    }
+
     private func updateCachedSnapshot(for window: Window, image: NSImage) {
         if let idx = self.windows.firstIndex(where: { $0.id == window.id && $0.pid == window.pid && $0.title == window.title }) {
             var updated = self.windows[idx]
             updated.cachedSnapshot = Snapshot(image: image, createdAt: Date.now)
             self.windows[idx] = updated
+            // keep only the newest few
+            let cached = windows.indices.filter { windows[$0].cachedSnapshot != nil }
+            if cached.count > Self.maxCachedSnapshots {
+                let oldest = cached.sorted { windows[$0].cachedSnapshot!.createdAt < windows[$1].cachedSnapshot!.createdAt }
+                for i in oldest.prefix(cached.count - Self.maxCachedSnapshots) { windows[i].cachedSnapshot = nil }
+            }
             // Optionally, recompute displayedWindows if you want to immediately reflect the update
             self.recomputeDisplay()
         }

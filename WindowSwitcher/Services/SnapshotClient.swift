@@ -1,36 +1,20 @@
 //
-//  SnapshotError.swift
+//  SnapshotClient.swift
 //  WindowSwitcher
 //
 //  Created by Matti Fischbach on 12.09.25.
 //
 
 import ScreenCaptureKit
-import CoreImage
 import Cocoa
 
-
+/// Window previews: a one-shot ScreenCaptureKit screenshot at the size the preview shows it.
+/// Capturing at the window's full size made each preview 10–20 MB, kept for every window viewed.
 public final class SnapshotService: SnapshotServiceProtocol {
-    private let ciContext = CIContext()
-
-    private final class StreamHolder {
-        let id: UUID
-        let stream: SCStream
-        let delegate: OneShotDelegate
-        var timeoutTask: Task<Void, Never>?
-
-        init(id: UUID, stream: SCStream, delegate: OneShotDelegate) {
-            self.id = id
-            self.stream = stream
-            self.delegate = delegate
-        }
-    }
-    private var activeStreams: [UUID: StreamHolder] = [:]
-
     public init() {}
 
     @MainActor
-    public func snapshot(window: Window) async throws -> NSImage {
+    public func snapshot(window: Window, maxPixelSize: CGSize) async throws -> NSImage {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.current
@@ -50,101 +34,22 @@ public final class SnapshotService: SnapshotServiceProtocol {
             throw SnapshotError.windowNotFound
         }
 
-        let config = SCStreamConfiguration()
-        config.width  = Int(scWindow.frame.width)
-        config.height = Int(scWindow.frame.height)
-
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        let stream = SCStream(filter: filter, configuration: config, delegate: nil)
+        // the window's own pixel size, shrunk (keeping its proportions) to fit the preview
+        let pixelSize = CGSize(width: scWindow.frame.width * CGFloat(filter.pointPixelScale),
+                               height: scWindow.frame.height * CGFloat(filter.pointPixelScale))
+        let scale = min(1, maxPixelSize.width / pixelSize.width, maxPixelSize.height / pixelSize.height)
+        let config = SCStreamConfiguration()
+        config.width = max(Int(pixelSize.width * scale), 1)
+        config.height = max(Int(pixelSize.height * scale), 1)
+        config.showsCursor = false
 
-        let holderId = UUID()
-
-        return try await withCheckedThrowingContinuation { continuation in
-            var didResume = false
-
-            let sampleQueue = DispatchQueue(label: "com.windowswitcher.scstream.\(holderId)")
-
-            let delegate = OneShotDelegate { sampleBuffer in
-                Task { @MainActor in
-                    guard !didResume else { return }
-                    didResume = true
-
-                    if
-                        let sample = sampleBuffer,
-                        CMSampleBufferIsValid(sample),
-                        let image = SnapshotService.image(from: sample, using: self.ciContext)
-                    {
-                        if let h = self.activeStreams[holderId] {
-                            h.timeoutTask?.cancel()
-                            Task {
-                                try? await h.stream.stopCapture()
-                                self.activeStreams.removeValue(forKey: holderId)
-                            }
-                        }
-                        continuation.resume(returning: image)
-                        return
-                    }
-
-                    // No usable frame
-                    if let h = self.activeStreams[holderId] {
-                        h.timeoutTask?.cancel()
-                        Task {
-                            try? await h.stream.stopCapture()
-                            self.activeStreams.removeValue(forKey: holderId)
-                        }
-                    }
-                    continuation.resume(throwing: SnapshotError.captureFailed(nil))
-                }
-            }
-
-            let holder = StreamHolder(id: holderId, stream: stream, delegate: delegate)
-            self.activeStreams[holderId] = holder
-
-            Task { @MainActor in
-                do {
-                    try stream.addStreamOutput(delegate, type: .screen, sampleHandlerQueue: sampleQueue)
-                    try await stream.startCapture()
-                } catch {
-                    self.activeStreams.removeValue(forKey: holderId)
-                    if !didResume {
-                        didResume = true
-                        continuation.resume(throwing: SnapshotError.captureFailed(error))
-                    }
-                    return
-                }
-
-                // Timeout after 2s
-                holder.timeoutTask = Task { @MainActor in
-                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-                    guard !didResume else { return }
-                    didResume = true
-                    if let h = self.activeStreams[holderId] {
-                        try? await h.stream.stopCapture()
-                        self.activeStreams.removeValue(forKey: holderId)
-                    }
-                    continuation.resume(throwing: SnapshotError.captureFailed(nil))
-                }
-            }
+        do {
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        } catch {
+            throw SnapshotError.captureFailed(error)
         }
-    }
-
-    private static func image(from sampleBuffer: CMSampleBuffer, using ciContext: CIContext) -> NSImage? {
-        guard let pixelBuffer = sampleBuffer.imageBuffer else { return nil }
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        guard let cg = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-    }
-}
-
-private final class OneShotDelegate: NSObject, SCStreamOutput {
-    let handler: (CMSampleBuffer?) -> Void
-    init(handler: @escaping (CMSampleBuffer?) -> Void) { self.handler = handler }
-
-    func stream(_ stream: SCStream,
-                didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
-                of outputType: SCStreamOutputType) {
-        guard outputType == .screen else { return }
-        handler(sampleBuffer)
     }
 }
 
