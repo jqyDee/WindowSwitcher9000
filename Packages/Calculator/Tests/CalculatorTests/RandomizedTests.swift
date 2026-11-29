@@ -25,6 +25,16 @@ struct RandomizedTests {
             }
         }
 
+        /// Every intermediate value is finite: no division by zero anywhere, which the engine rejects
+        /// even where the overall result would come out finite again (`1/(1/0)`).
+        var isFiniteThroughout: Bool {
+            switch self {
+            case .number: return true
+            case .negate(let n): return n.isFiniteThroughout
+            case .binary(_, let l, let r): return value.isFinite && l.isFiniteThroughout && r.isFiniteThroughout
+            }
+        }
+
         /// Fully parenthesized, with `.0` literals so NSExpression does floating-point division.
         var parenthesized: String {
             switch self {
@@ -94,12 +104,24 @@ struct RandomizedTests {
         var checked = 0
         while checked < 1_000 {
             let node = Self.tree(depth: 4, operators: ["+", "-", "*", "/"], using: &rng)
-            guard node.value.isFinite else { continue }
+            guard node.isFiniteThroughout else { continue }
             checked += 1
             let oracle = (NSExpression(format: node.parenthesized).expressionValue(with: nil, context: nil) as! NSNumber).doubleValue
             #expect(isClose(oracle, node.value), "oracle disagrees with tree: \(node.parenthesized)")
             #expect(isClose(try MathEngine.evaluate(node.minimal), node.value), "\(node.minimal)")
             #expect(isClose(try MathEngine.evaluate(node.parenthesized), node.value), "\(node.parenthesized)")
+        }
+    }
+
+    @Test("A division by zero anywhere is reported, even if the result comes out finite")
+    func divisionByZeroAnywhere() {
+        var rng = SplitMix64(state: 4)
+        var checked = 0
+        while checked < 300 {
+            let node = Self.tree(depth: 4, operators: ["+", "-", "*", "/"], using: &rng)
+            guard !node.isFiniteThroughout else { continue }
+            checked += 1
+            #expect(throws: MathError.divisionByZero, "\(node.minimal)") { try MathEngine.evaluate(node.minimal) }
         }
     }
 

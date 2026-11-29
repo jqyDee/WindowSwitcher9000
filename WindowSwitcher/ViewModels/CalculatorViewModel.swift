@@ -50,7 +50,7 @@ public final class CalculatorViewModel: ObservableObject {
     public var ans: Double? { history.first?.result }
 
     public func evaluate(_ expression: String) -> Result<Double, MathError> {
-        Result { try MathEngine.evaluate(expression, ans: ans) }.mapError { $0 as? MathError ?? .notFinite }
+        Result { try MathEngine.evaluate(expression, ans: ans) }.mapError { $0 as? MathError ?? .overflow }
     }
 
     public struct SubmitOutcome {

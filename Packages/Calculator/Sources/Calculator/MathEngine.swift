@@ -12,6 +12,8 @@
 //    primary := number | constant | function '(' expr ')' | '(' expr ')'
 //
 //  Only `.` is a decimal separator; `,` is rejected. Trigonometry works in degrees.
+//  Math errors (`1/0`, `sqrt(-1)`) are only reported for syntactically complete input:
+//  a syntax error anywhere wins, so `1/0+` is an incomplete expression, not a division by zero.
 //
 
 import Foundation
@@ -23,7 +25,10 @@ public enum MathError: Error, Equatable {
     case unexpectedToken(String)
     case unknownIdentifier(String)
     case noPreviousResult
-    case notFinite
+    case divisionByZero
+    /// A function (or `^`) given a value outside its domain, e.g. `sqrt(-1)`, `ln(0)`, `(-8)^(1/3)`.
+    case undefined(String)
+    case overflow
 
     public var message: String {
         switch self {
@@ -33,7 +38,17 @@ public enum MathError: Error, Equatable {
         case .unexpectedToken(let t): return "Unexpected '\(t)'"
         case .unknownIdentifier(let s): return "Unknown name '\(s)'"
         case .noPreviousResult: return "No previous result for 'ans'"
-        case .notFinite: return "Result is not a finite number"
+        case .divisionByZero: return "Division by zero"
+        case .undefined(let name): return name == "^" ? "Power is undefined here" : "\(name) is undefined here"
+        case .overflow: return "Result too large"
+        }
+    }
+
+    /// The input is well-formed but has no finite result, as opposed to input that isn't (yet) valid.
+    public var isMathError: Bool {
+        switch self {
+        case .divisionByZero, .undefined, .overflow: return true
+        default: return false
         }
     }
 }
@@ -44,7 +59,8 @@ public enum MathEngine {
         var parser = Parser(tokens: try tokenize(expression), ans: ans)
         let value = try parser.parseExpression()
         if let extra = parser.peek { throw MathError.unexpectedToken(extra.description) }
-        guard value.isFinite else { throw MathError.notFinite }
+        if let mathError = parser.mathError { throw mathError }
+        guard value.isFinite else { throw MathError.overflow }  // a literal like 1e400
         return value
     }
 
@@ -128,6 +144,14 @@ public enum MathEngine {
         let tokens: [Token]
         let ans: Double?
         var position = 0
+        /// The first math error, thrown only once the whole input has parsed.
+        var mathError: MathError?
+
+        /// Records `error` when `result` is the first non-finite value: from finite `inputs`.
+        mutating func checked(_ result: Double, _ inputs: Double..., error: @autoclosure () -> MathError) -> Double {
+            if !result.isFinite, inputs.allSatisfy(\.isFinite), mathError == nil { mathError = error() }
+            return result
+        }
 
         var peek: Token? { position < tokens.count ? tokens[position] : nil }
 
@@ -147,7 +171,7 @@ public enum MathEngine {
             while case .symbol(let op)? = peek, op == "+" || op == "-" {
                 position += 1
                 let rhs = try parseTerm()
-                value = op == "+" ? value + rhs : value - rhs
+                value = checked(op == "+" ? value + rhs : value - rhs, value, rhs, error: .overflow)
             }
             return value
         }
@@ -160,13 +184,14 @@ public enum MathEngine {
                     position += 1
                     let rhs = try parseUnary()
                     switch op {
-                    case "*": value *= rhs
-                    case "/": value /= rhs
-                    default: value = value.truncatingRemainder(dividingBy: rhs)
+                    case "*": value = checked(value * rhs, value, rhs, error: .overflow)
+                    case "/": value = checked(value / rhs, value, rhs, error: rhs == 0 ? .divisionByZero : .overflow)
+                    default: value = checked(value.truncatingRemainder(dividingBy: rhs), value, rhs, error: .divisionByZero)
                     }
                 case .identifier, .symbol("("):
                     // implicit multiplication; a bare number after a value (`2 3`) stays an error
-                    value *= try parsePower()
+                    let rhs = try parsePower()
+                    value = checked(value * rhs, value, rhs, error: .overflow)
                 default:
                     return value
                 }
@@ -187,7 +212,10 @@ public enum MathEngine {
             let base = try parsePrimary()
             if peek == .symbol("^") {
                 position += 1
-                return pow(base, try parseUnary())
+                let exponent = try parseUnary()
+                let result = pow(base, exponent)
+                return checked(result, base, exponent,
+                               error: base == 0 && exponent < 0 ? .divisionByZero : result.isNaN ? .undefined("^") : .overflow)
             }
             return base
         }
@@ -206,7 +234,7 @@ public enum MathEngine {
                     try expect("(")
                     let argument = try parseExpression()
                     try expect(")")
-                    return function(argument)
+                    return checked(function(argument), argument, error: .undefined(name))
                 }
                 switch name {
                 case "pi": return .pi

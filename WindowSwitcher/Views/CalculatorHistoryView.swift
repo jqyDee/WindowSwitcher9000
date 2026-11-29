@@ -72,16 +72,21 @@ struct CalculatorHistoryView: View {
     }
 }
 
-/// Trailing part of the search bar in math mode: the live result of `expression`,
-/// or, while nothing evaluable is typed, a clipboard icon confirming the last copy.
+/// Trailing part of the search bar in math mode: the live result of `expression`, `= Err` for a math error
+/// (`1/0`, never a syntax error: input being typed is often incomplete), or, while nothing evaluable
+/// is typed, a clipboard icon confirming the last copy.
 struct CalculatorResultLabel: View {
     @ObservedObject var calculator: CalculatorViewModel
     let expression: String
 
     var body: some View {
+        let result = calculator.evaluate(expression)
         Group {
-            if case .success(let value) = calculator.evaluate(expression) {
+            if case .success(let value) = result {
                 Text("= \(MathEngine.format(value))")
+                    .foregroundStyle(.secondary)
+            } else if case .failure(let error) = result, error.isMathError {
+                Text("= Err")
                     .foregroundStyle(.secondary)
             } else if calculator.copiedEntry != nil {
                 Image(systemName: "doc.on.clipboard")

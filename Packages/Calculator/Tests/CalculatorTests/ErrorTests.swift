@@ -48,14 +48,41 @@ struct ErrorTests {
     ])
     func unknownNames(_ f: Failure) { expectFailure(f) }
 
-    @Test("Results that are not finite numbers", arguments: [
-        Failure("1/0", .notFinite), Failure("-1/0", .notFinite), Failure("0/0", .notFinite), Failure("7%0", .notFinite),
-        Failure("sqrt(-1)", .notFinite), Failure("ln(0)", .notFinite), Failure("ln(-1)", .notFinite),
-        Failure("log(0)", .notFinite), Failure("10^400", .notFinite), Failure("(-8)^(1/3)", .notFinite),
-        Failure("tan(90)", .notFinite), Failure("asin(2)", .notFinite), Failure("acos(-1.5)", .notFinite),
-        Failure("1/(1-1)", .notFinite), Failure("0*(1/0)", .notFinite),
+    @Test("Division by zero", arguments: [
+        Failure("1/0", .divisionByZero), Failure("-1/0", .divisionByZero), Failure("0/0", .divisionByZero),
+        Failure("7%0", .divisionByZero), Failure("0^-1", .divisionByZero), Failure("1/(1-1)", .divisionByZero),
+        Failure("0*(1/0)", .divisionByZero), Failure("sqrt(1/0)", .divisionByZero),
     ])
-    func notFinite(_ f: Failure) { expectFailure(f) }
+    func divisionByZero(_ f: Failure) { expectFailure(f) }
+
+    @Test("Values outside a function's domain", arguments: [
+        Failure("sqrt(-1)", .undefined("sqrt")), Failure("ln(0)", .undefined("ln")), Failure("ln(-1)", .undefined("ln")),
+        Failure("log(0)", .undefined("log")), Failure("tan(90)", .undefined("tan")), Failure("asin(2)", .undefined("asin")),
+        Failure("acos(-1.5)", .undefined("acos")), Failure("(-8)^(1/3)", .undefined("^")),
+        Failure("1+sqrt(-4)*2", .undefined("sqrt")),
+    ])
+    func undefined(_ f: Failure) { expectFailure(f) }
+
+    @Test("Results too large", arguments: [
+        Failure("10^400", .overflow), Failure("10^300*10^300", .overflow), Failure("10^308+10^308", .overflow),
+        Failure("10^300/10^-300", .overflow), Failure("-10^308-10^308", .overflow), Failure("2(10^308*10)", .overflow),
+        Failure("10^308 10", .unexpectedToken("10")),
+    ])
+    func overflow(_ f: Failure) { expectFailure(f) }
+
+    @Test("A syntax error wins over a math error", arguments: [
+        Failure("1/0+", .unexpectedEnd), Failure("sqrt(-1", .unexpectedEnd), Failure("1/0 foo", .unknownIdentifier("foo")),
+        Failure("1/0)", .unexpectedToken(")")), Failure("ln(0) 2", .unexpectedToken("2")),
+        Failure("1/0,5", .unexpectedCharacter(",")),
+    ])
+    func syntaxBeforeMath(_ f: Failure) { expectFailure(f) }
+
+    @Test func mathErrorsAreTold() {
+        #expect([MathError.divisionByZero, .undefined("sqrt"), .overflow].allSatisfy { $0.isMathError })
+        #expect(![MathError.unexpectedEnd, .unexpectedCharacter(","), .unknownIdentifier("x"), .noPreviousResult,
+                  .invalidNumber("1..2"), .unexpectedToken(")")].contains { $0.isMathError })
+        #expect(MathError.undefined("sqrt").message == "sqrt is undefined here")
+    }
 
     @Test func ansWithoutPreviousResult() {
         expectFailure(Failure("ans", .noPreviousResult))
@@ -66,7 +93,7 @@ struct ErrorTests {
     func messages() {
         let errors: [MathError] = [
             .unexpectedCharacter(","), .invalidNumber("1.2.3"), .unexpectedEnd, .unexpectedToken(")"),
-            .unknownIdentifier("foo"), .noPreviousResult, .notFinite,
+            .unknownIdentifier("foo"), .noPreviousResult, .divisionByZero, .undefined("ln"), .overflow,
         ]
         for error in errors { #expect(!error.message.isEmpty) }
         #expect(MathError.unexpectedCharacter(",").message == "Unexpected character ','")
