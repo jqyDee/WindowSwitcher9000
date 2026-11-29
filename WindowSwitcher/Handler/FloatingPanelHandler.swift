@@ -121,6 +121,7 @@ extension FloatingPanelHandler {
         if isPreviewing { endPreview() }
         guard !panel.isVisible else { return }
         placeOnMouseScreen(panel)
+        vm?.prepareForOpen()
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.makeKeyAndOrderFront(nil)
 

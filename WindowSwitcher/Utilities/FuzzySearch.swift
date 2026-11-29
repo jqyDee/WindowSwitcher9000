@@ -5,14 +5,6 @@
 //  Created by Matti Fischbach on 15.09.25.
 //
 
-
-//
-//  FuzzySearch.swift
-//  WindowSwitcher
-//
-//  Created by Copilot on 2025-09-15.
-//
-
 import Foundation
 
 public struct FuzzySearch {
@@ -26,7 +18,7 @@ public struct FuzzySearch {
         private static let SCORE_MATCH_DOT = 0.6
 
         /// Whether `pattern`'s characters all appear in `text` in order, ignoring case.
-        /// Use this to filter: `score` ranks, but returns a (low) score for most non-matches too.
+        /// `score` returns nil exactly when this is false.
         public static func matches(text: String, pattern: String) -> Bool {
             var remaining = pattern.lowercased()[...]
             for c in text.lowercased() where c == remaining.first {
@@ -36,11 +28,16 @@ public struct FuzzySearch {
         }
 
         /// Compute fzy-like score for matching `pattern` against `text`.
-        /// Returns nil if pattern does not match as subsequence.
+        /// Returns nil if the pattern's characters don't all appear in `text` in order (ignoring case).
         public static func score(text: String, pattern: String) -> Double? {
             guard !pattern.isEmpty else { return 0 }
+            // the scoring below never reaches its "no match" value on its own, so non-matches are
+            // ruled out first; without this every text got a (low) score and nothing was filtered out
+            guard matches(text: text, pattern: pattern) else { return nil }
             let t = Array(text)
             let p = Array(pattern)
+            let tLower = t.map { $0.lowercased() }
+            let pLower = p.map { $0.lowercased() }
 
             let n = t.count
             let m = p.count
@@ -73,7 +70,7 @@ public struct FuzzySearch {
             for i in 0..<m {
                 var prevScore: Double = Double.leastNonzeroMagnitude
                 for j in 0..<n {
-                    if p[i].lowercased() == String(t[j]).lowercased() {
+                    if pLower[i] == tLower[j] {
                         let score: Double
                         if i == 0 {
                             // First pattern char

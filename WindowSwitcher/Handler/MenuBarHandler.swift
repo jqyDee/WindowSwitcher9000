@@ -79,20 +79,11 @@ extension MenuBarHandler {
     }
     
     @objc func checkAccessibilityPermission() -> Bool {
-        let granted = AXIsProcessTrusted()
-        
-        let msg = "Accessibility permission: \(granted)"
-        NotificationService.shared.dispatch(title: "Accessibility Permission", message: msg)
-
-        return granted
+        AXIsProcessTrusted()
     }
     
     @objc func checkScreenRecordingPermission() -> Bool {
-        let granted = CGPreflightScreenCaptureAccess()
-        let msg = "Screen Recording Permission: \(granted)"
-        NotificationService.shared.dispatch(title: "Screen Recording Permissions", message: msg)
-        
-        return granted
+        CGPreflightScreenCaptureAccess()
     }
     
     /// Asks for Screen Recording (needed for window titles and previews) and opens its System Settings page,
@@ -163,13 +154,6 @@ extension MenuBarHandler {
             FloatingPanelHandler.shared.resetPosition()
         }
         NotificationService.shared.dispatch(title: "Panel Location", message: "Panel location has been reset")
-    }
-    
-    @objc func clearHistory() {
-        UserDefaults.standard.removeObject(forKey: "SelectionHistory")
-        print("MenuBarHandler : Selection history cleared")
-        
-        NotificationService.shared.dispatch(title: "History Cleared", message: "Search preferences have been reset.")
     }
     
     func toggleDebugMode() {

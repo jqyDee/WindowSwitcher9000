@@ -22,17 +22,6 @@ public struct Window: Identifiable, Codable {
     /// "Open <app>" entries for apps that aren't running: not a real window, so nothing to focus or snapshot.
     public var isLauncher: Bool { id.hasPrefix("launch:") }
 
-    public var historyKey: String {
-        if isLauncher {
-            // For launchers, use the unique launch ID (which contains the bundleID)
-            return id
-        } else {
-            // For real windows, combine app and title to distinguish between windows
-            // Using a separator like "|" helps avoid collisions
-            return "\(app)|\(title)"
-        }
-    }
-    
     enum CodingKeys: String, CodingKey {
         case id, app, title, space, pid, bundleID
     }

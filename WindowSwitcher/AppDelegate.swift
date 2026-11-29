@@ -43,6 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         _ = MenuBarHandler.shared
         _ = FloatingPanelHandler.shared
         ClipboardViewModel.shared.startMonitoring()
+        UsageTracker.shared.startMonitoring()
     }
     
 

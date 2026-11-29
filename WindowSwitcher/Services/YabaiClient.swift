@@ -23,25 +23,9 @@ public actor YabaiClient: WindowServiceProtocol {
     }
     
     private func run(arguments: [String]) throws -> Data {
-        let process = Process()
-        process.executableURL = yabaiPath
-        process.arguments = arguments
-        
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        
-        try process.run()
-        process.waitUntilExit()
-        
-        let out = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let err = errPipe.fileHandleForReading.readDataToEndOfFile()
-        
-        if process.terminationStatus != 0 {
-            throw YabaiError.failed(process.terminationStatus, err)
-        }
-        return out
+        let result = try ProcessRunner.run(yabaiPath, arguments: arguments)
+        guard result.status == 0 else { throw YabaiError.failed(result.status, result.stderr) }
+        return result.stdout
     }
     
     public func queryWindows() async throws -> [Window] {

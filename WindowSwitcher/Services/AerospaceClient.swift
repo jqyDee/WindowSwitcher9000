@@ -37,25 +37,9 @@ public actor AerospaceClient: WindowServiceProtocol {
     }
 
     private func run(arguments: [String]) throws -> Data {
-        let process = Process()
-        process.executableURL = aerospacePath
-        process.arguments = arguments
-
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-
-        try process.run()
-        // Read before waiting so large outputs can't fill the pipe and block the process
-        let out = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let err = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw AerospaceError.failed(process.terminationStatus, err)
-        }
-        return out
+        let result = try ProcessRunner.run(aerospacePath, arguments: arguments)
+        guard result.status == 0 else { throw AerospaceError.failed(result.status, result.stderr) }
+        return result.stdout
     }
 
     public func queryWindows() async throws -> [Window] {

@@ -293,65 +293,59 @@ struct PrivacySettingsView: View {
 
 struct AdvancedSettingsView: View {
     @AppStorage("IsDebugMode") private var isDebugMode = false
-    @AppStorage("HistoryBias") private var historyBias = 0.1
-    @AppStorage("RealWindowBias") public var realWindowBias: Double = 0.2
-    @AppStorage("SelectionHistory") private var selectionHistoryData: Data = Data()
-    
-    // Change 'count' to 'value' in the signature
-    private var sortedHistory: [(key: String, value: Int)] {
-        let decoded = (try? JSONDecoder().decode([String: Int].self, from: selectionHistoryData)) ?? [:]
-        return decoded.sorted { $0.value > $1.value }
-    }
-    
+    @ObservedObject private var usage = UsageTracker.shared
+    @State private var isConfirmingClear = false
+
     var body: some View {
         Form {
-            Section("Maintenance") {
-                LabeledContent("Panel Location") {
-                    Button("Reset") { MenuBarHandler.shared.resetPanelFrame() }
+            Section {
+                Picker("Rank by Usage", selection: $usage.ranking) {
+                    ForEach(UsageTracker.Ranking.allCases) { Text($0.title).tag($0) }
                 }
-                LabeledContent("Search History") {
-                    Button("Clear", role: .destructive) { MenuBarHandler.shared.clearHistory() }
+                LabeledContent("Usage History") {
+                    Button("Clear…", role: .destructive) { isConfirmingClear = true }
+                        .disabled(usage.history.entries.isEmpty)
                 }
-                LabeledContent("History Bias") {
-                    HStack {
-                        Slider(value: $historyBias, in: 0...0.5, step: 0.01)
-                        
-                        Text(String(format: "%.2f", Double(historyBias)))
-                            .monospacedDigit() .frame(width: 60, alignment: .trailing)
-                    }
-                }
-                LabeledContent("Real Window Bias") {
-                    HStack {
-                        Slider(value: $realWindowBias, in: 0...1, step: 0.02)
-                        
-                        Text(String(format: "%.2f", Double(realWindowBias)))
-                            .monospacedDigit() .frame(width: 60, alignment: .trailing)
-                    }
-                }
+            } header: {
+                Text("Ranking")
+            } footer: {
+                Text("Without a search, windows are listed by when you last used them. When searching, windows and apps you use often and recently rank higher. Use fades over about a week; entries unused for 30 days are forgotten.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            Section("Testing") {
-                Toggle("Debug Mode", isOn: $isDebugMode)
-            }
-            Section("Top Selections") {
-                if sortedHistory.isEmpty {
-                    Text("No history recorded yet.")
+            Section("Most Used") {
+                let top = usage.history.top(10)
+                if top.isEmpty {
+                    Text("Nothing recorded yet.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 } else {
-                    ForEach(sortedHistory.prefix(10), id: \.key) { item in
+                    ForEach(top, id: \.key) { item in
                         HStack {
-                            Text(item.key)
+                            Text(item.entry.name)
                                 .lineLimit(1)
+                                .truncationMode(.middle)
                             Spacer()
-                            Text("\(item.value)")
+                            Text(String(format: "%.1f", item.frecency))
                                 .foregroundColor(.secondary)
                                 .monospacedDigit()
                         }
                     }
                 }
             }
+            Section("Maintenance") {
+                LabeledContent("Panel Location") {
+                    Button("Reset") { MenuBarHandler.shared.resetPanelFrame() }
+                }
+            }
+            Section("Testing") {
+                Toggle("Debug Mode", isOn: $isDebugMode)
+            }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Forget which windows and apps you used?", isPresented: $isConfirmingClear) {
+            Button("Clear Usage History", role: .destructive) { usage.clear() }
+        }
     }
 }
 

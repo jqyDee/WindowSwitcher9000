@@ -41,11 +41,8 @@ public enum InputMode: Equatable {
 public final class WindowSwitcherViewModel: ObservableObject {
     // MARK: - Published Properties (Inputs & Outputs)
     @AppStorage("PreviewEnabled") public var isPreviewEnabled: Bool = true
-    @AppStorage("SelectionHistory") private var selectionHistoryData: Data = Data()
     @AppStorage("IsDebugMode") public var isDebugMode: Bool = false
     @AppStorage("EnableNotifications") public var enableNotifications: Bool = false
-    @AppStorage("HistoryBias") public var historyBias: Double = 0.1
-    @AppStorage("RealWindowBias") public var realWindowBias: Double = 0.2
 
     @AppStorage("PanelWidth") public var panelWidth: Double = 900.0
     @AppStorage("PanelHeight") public var panelHeight: Double = 400.0
@@ -127,17 +124,7 @@ public final class WindowSwitcherViewModel: ObservableObject {
         self.snapshotService = snapshotService
         setupBindings()
     }
-    
-    private var selectionHistory: [String: Int] {
-        get {
-            (try? JSONDecoder().decode([String: Int].self, from: selectionHistoryData)) ?? [:]
-        }
-        set {
-            if let data = try? JSONEncoder().encode(newValue) {
-                selectionHistoryData = data
-            }
-        }
-    }
+
 
     private func setupBindings() {
         $filterText
@@ -160,8 +147,20 @@ public final class WindowSwitcherViewModel: ObservableObject {
 
     // MARK: - Public API
 
+    /// Before the panel shows: the list in its current order with the selection in place, from the
+    /// windows already known, so nothing moves once it is visible. `initializeOnOpen` then only
+    /// adds and removes windows, keeping the selection on its window.
+    public func prepareForOpen() {
+        recomputeDisplay()
+        if mode == .windows && filterText.isEmpty { selectPreviousWindow() }
+        clampSelectedIndex()
+    }
+
     public func initializeOnOpen() async {
+        let hadWindows = !displayedWindows.isEmpty
         await refreshWindows()
+        // the very first open had nothing to order beforehand
+        if !hadWindows && mode == .windows && filterText.isEmpty { selectPreviousWindow() }
         clampSelectedIndex()
         startAutoRefresh()
         requestSnapshotForSelected()
@@ -209,8 +208,15 @@ public final class WindowSwitcherViewModel: ObservableObject {
             // filter out empty windows and windows which title is 'Window'. I don't really understand
             // where they are coming from but anyway.
             let filtered = carried.filter { !$0.title.isEmpty }
+            // the selection stays on its window when the list changes around it
+            let selected = displayedWindows[safe: selectedIndex]
             windows = filtered.sorted(by: Self.windowSort)
             recomputeDisplay()
+            if let selected,
+               let index = displayedWindows.firstIndex(where: { $0.id == selected.id && $0.pid == selected.pid }),
+               index != selectedIndex {
+                selectedIndex = index
+            }
             clampSelectedIndex()
         } catch {
             print("refresh windows error: \(error)")
@@ -334,10 +340,7 @@ public final class WindowSwitcherViewModel: ObservableObject {
         guard displayedWindows.indices.contains(selectedIndex) else { return }
         let window = displayedWindows[selectedIndex]
         
-        var history = selectionHistory
-        let key = window.historyKey // Use app name or a unique ID
-        history[key, default: 0] += 1
-        selectionHistory = history
+        UsageTracker.shared.recordSelection(of: window)
         
         if window.pid == 0 || window.isLauncher {
             if let bid = window.bundleID {
@@ -448,64 +451,57 @@ public final class WindowSwitcherViewModel: ObservableObject {
         AppLauncher.openAppByName(window.app)
     }
 
+    /// A matching window ranks above launching its app.
+    private static let windowOverLauncherBias = 0.2
+
+    /// Opening without a search, like ⌘Tab: the window the panel was opened over comes first
+    /// (most recently used), so the selection starts on the one before it.
+    private func selectPreviousWindow() {
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        selectedIndex = displayedWindows.count > 1 && displayedWindows.first?.pid == frontmost ? 1 : 0
+    }
+
     private func recomputeDisplay() {
         let filter = filterText.trimmed
-        let history = selectionHistory
+        let usage = UsageTracker.shared
 
-        // 1. Real windows
-        var scored: [(Window, Double)] = windows.map { w in
-            var windowWithCache = w
-            if let cached = self.windows.first(where: { $0.id == w.id && $0.pid == w.pid && $0.title == w.title })?.cachedSnapshot {
-                windowWithCache.cachedSnapshot = cached
-            }
-
-            let text = windowWithCache.title + " " + windowWithCache.app
-            var score = FuzzySearch.score(text: text, pattern: filter) ?? -Double.infinity
-
-            // Bias for real windows
-            let count = Double(history[windowWithCache.historyKey] ?? 0)
-            let frequencyBonus = log1p(count) * historyBias
-            
-            score += realWindowBias + frequencyBonus
-
-            return (windowWithCache, score)
+        // without a search: most recently used first (the window, then its app); never-used ones by app and title
+        guard !filter.isEmpty else {
+            displayedWindows = windows
+                .map { (window: $0, used: usage.lastUsed($0)) }
+                .sorted { a, b in
+                    if a.used.window != b.used.window { return a.used.window > b.used.window }
+                    if a.used.app != b.used.app { return a.used.app > b.used.app }
+                    return Self.windowSort(lhs: a.window, rhs: b.window)
+                }
+                .map(\.window)
+            return
         }
 
-        // 2. Launchables
-        if !filter.isEmpty {
-            let launchables = cachedLaunchableApps.compactMap { app -> (Window, Double)? in
-                let title = "Open \(app.name)"
-                guard let scoreRaw = FuzzySearch.score(text: title, pattern: filter) else { return nil }
-                
-                let isRunning = app.bundleID.flatMap {
-                    NSRunningApplication.runningApplications(withBundleIdentifier: $0).first
-                } != nil
-
-                let win = Window(
-                    id: "launch:\(app.bundleID ?? app.name)",
-                    app: app.name,
-                    title: title,
-                    space: 0,
-                    pid: isRunning
-                        ? (NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID ?? "").first?.processIdentifier ?? 0)
-                        : 0,
-                    icon: app.icon,
-                    bundleID: app.bundleID
-                )
-                
-                let count = Double(history[win.historyKey] ?? 0)
-                let frequencyBonus = log1p(count) * historyBias
-                
-                let score = scoreRaw - realWindowBias + frequencyBonus
-                
-                return (win, score)
-            }
-            scored.append(contentsOf: launchables)
+        // with a search: only matches, by how well they match plus a bonus for frequent use
+        var scored: [(Window, Double)] = windows.compactMap { window in
+            guard let score = FuzzySearch.score(text: window.title + " " + window.app, pattern: filter) else { return nil }
+            return (window, score + Self.windowOverLauncherBias + usage.bonus(for: window))
+        }
+        let runningPIDs = Dictionary(
+            NSWorkspace.shared.runningApplications.compactMap { app in app.bundleIdentifier.map { ($0, app.processIdentifier) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for app in cachedLaunchableApps {
+            let title = "Open \(app.name)"
+            guard let score = FuzzySearch.score(text: title, pattern: filter) else { continue }
+            let launcher = Window(
+                id: "launch:\(app.bundleID ?? app.name)",
+                app: app.name,
+                title: title,
+                space: 0,
+                pid: app.bundleID.flatMap { runningPIDs[$0] } ?? 0,
+                icon: app.icon,
+                bundleID: app.bundleID
+            )
+            scored.append((launcher, score - Self.windowOverLauncherBias + usage.bonus(for: launcher)))
         }
 
-        // 3. Sort & apply
-        displayedWindows = scored
-            .sorted { $0.1 > $1.1 }
-            .map { $0.0 }
+        displayedWindows = scored.sorted { $0.1 > $1.1 }.map(\.0)
     }
 }
