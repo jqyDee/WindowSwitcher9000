@@ -153,6 +153,7 @@ struct ClipboardHistoryView: View {
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .padding()
                 }
+                .modifier(PreviewScrollBarInsets(cornerRadius: cornerRadius))
             case .image:
                 if let image = clipboard.image(for: item) {
                     Image(nsImage: image)
@@ -183,6 +184,7 @@ struct ClipboardHistoryView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding()
                 }
+                .modifier(PreviewScrollBarInsets(cornerRadius: cornerRadius))
             }
         } else {
             Text("No preview")
@@ -190,5 +192,16 @@ struct ClipboardHistoryView: View {
                 .italic()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// Keeps the preview's scroll bar clear of the card's rounded top-right corner and off its edge.
+private struct PreviewScrollBarInsets: ViewModifier {
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, cornerRadius, for: .scrollIndicators)
+            .contentMargins([.bottom, .trailing], 6, for: .scrollIndicators)
     }
 }
