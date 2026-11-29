@@ -21,6 +21,21 @@ struct ClipboardHistoryView: View {
     private var selected: ClipItem? { items[safe: clipboard.selectedIndex] }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if clipboard.isPaused {
+                Label("Recording paused · resume with ⌘K", systemImage: "pause.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                Divider()
+            }
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if clipboard.items.isEmpty {
             Text("Copy something and it shows up here")
                 .foregroundColor(.secondary)

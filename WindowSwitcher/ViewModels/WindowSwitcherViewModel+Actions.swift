@@ -36,6 +36,7 @@ extension WindowSwitcherViewModel {
                 actions.append(PanelAction(.copyClip, "Copy to Clipboard", icon: "doc.on.clipboard", chord: .enter))
                 actions.append(PanelAction(.deleteEntry, "Delete Entry", icon: "trash", chord: .commandBackspace))
             }
+            actions.append(clipboardRecordingAction)
         }
         actions.append(PanelAction(.settings, "Settings", icon: "gearshape", chord: .commandComma))
         // Esc (see handleEscape) steps back: it clears the input first, then on an empty field
@@ -58,8 +59,15 @@ extension WindowSwitcherViewModel {
                                    icon: "dock.rectangle", keyLabel: ""))
         actions.append(PanelAction(.toggleDebugMode, isDebugMode ? "Disable Debug Mode" : "Enable Debug Mode",
                                    icon: "ladybug", keyLabel: ""))
+        actions.append(clipboardRecordingAction)
         actions.append(PanelAction(.quit, "Quit WindowSwitcher", icon: "power", keyLabel: ""))
         return actions
+    }
+
+    private var clipboardRecordingAction: PanelAction {
+        clipboard.isPaused
+            ? PanelAction(.toggleClipboardRecording, "Resume Clipboard Recording", icon: "record.circle", keyLabel: "")
+            : PanelAction(.toggleClipboardRecording, "Pause Clipboard Recording", icon: "pause.circle", keyLabel: "")
     }
 
     /// The menu's list: available actions matching the menu filter, best match first
@@ -117,6 +125,8 @@ extension WindowSwitcherViewModel {
             MenuBarHandler.shared.openSettings()
         case .closePanel:
             FloatingPanelHandler.shared.closePanel()
+        case .toggleClipboardRecording:
+            clipboard.isPaused.toggle()
         case .toggleDockIcon:
             MenuBarHandler.shared.toggleDockIconProgrammatically()
         case .toggleDebugMode:

@@ -52,6 +52,10 @@ public final class ClipboardViewModel: ObservableObject {
         }
     }
 
+    /// While paused nothing copied is recorded, not even after resuming. Not persisted: a pause
+    /// ends when the app restarts, so a forgotten one can't silently stop the history for good.
+    @Published public var isPaused = false
+
     private var timer: Timer?
     private var lastChangeCount = -1
     /// Last time a password manager was the frontmost app. Copies shortly after still count as
@@ -98,6 +102,7 @@ public final class ClipboardViewModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
+        guard !isPaused else { return }
 
         if pasteboard.pasteboardItems?.isEmpty ?? true {
             forgetWipedEntry()

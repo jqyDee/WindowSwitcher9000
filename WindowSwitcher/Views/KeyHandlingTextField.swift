@@ -27,6 +27,10 @@ struct KeyHandlingTextField: NSViewRepresentable {
         field.font = NSFont.systemFont(ofSize: 20)
         // Brighter than the default placeholder color so it stays readable on the dark-tinted glass
         field.focusRingType = .none
+        // one line that scrolls sideways; by default a field wraps long text onto a hidden second line
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
         field.target = context.coordinator
         field.action = #selector(context.coordinator.enterPressed)
         return field

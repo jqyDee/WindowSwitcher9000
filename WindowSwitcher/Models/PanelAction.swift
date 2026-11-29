@@ -32,7 +32,7 @@ public struct PanelAction: Identifiable, Equatable {
     public enum Kind: Hashable {
         case switchToWindow, openApp
         case enterMathMode, calculate, insertEntry, copyResult
-        case enterClipboardMode, copyClip
+        case enterClipboardMode, copyClip, toggleClipboardRecording
         case deleteEntry, leaveMode
         case clearInput, settings, closePanel
         case toggleDockIcon, toggleDebugMode, quit
