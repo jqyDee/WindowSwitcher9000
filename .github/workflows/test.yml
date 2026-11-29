@@ -10,6 +10,8 @@ on:
     paths:
       - 'Packages/**'
       - '.github/workflows/test.yml'
+  # the release workflow runs these tests first and only builds when they pass
+  workflow_call:
 
 jobs:
   packages:
