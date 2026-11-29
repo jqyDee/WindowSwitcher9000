@@ -118,6 +118,8 @@ struct WindowSwitcherView: View {
                     actions: vm.menuActions,
                     filter: vm.actionFilter,
                     selection: vm.actionSelection,
+                    top: vm.actionMenuTop,
+                    visibleRows: vm.actionMenuRows,
                     onRun: { vm.perform($0) }
                 )
                 .padding(.trailing, listPadding)

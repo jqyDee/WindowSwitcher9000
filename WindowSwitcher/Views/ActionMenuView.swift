@@ -13,11 +13,15 @@ struct ActionMenuView: View {
     /// What the user typed to filter; the keys go to the panel's hidden search field.
     let filter: String
     let selection: Int
+    /// First visible action and how many rows are shown; see `WindowSwitcherViewModel.moveActionSelection`.
+    let top: Int
+    let visibleRows: Int
     let onRun: (PanelAction) -> Void
 
     private let width: CGFloat = 340
     private let cornerRadius: CGFloat = 16
     private let padding: CGFloat = 6
+    private let rowHeight: CGFloat = 38
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,10 +37,7 @@ struct ActionMenuView: View {
                     .italic()
                     .padding(10)
             }
-            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-                row(action, isSelected: index == selection)
-                    .onTapGesture { onRun(action) }
-            }
+            if !actions.isEmpty { rows }
 
             Divider()
                 .padding(.vertical, 4)
@@ -50,6 +51,26 @@ struct ActionMenuView: View {
                 .strokeBorder(Color.primary.opacity(0.12))
         )
         .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+    }
+
+    /// The visible slice; a "…" line above or below says more actions are there.
+    @ViewBuilder
+    private var rows: some View {
+        let end = min(top + visibleRows, actions.count)
+        if top > 0 { moreIndicator }
+        ForEach(top..<end, id: \.self) { index in
+            row(actions[index], isSelected: index == selection)
+                .onTapGesture { onRun(actions[index]) }
+        }
+        if end < actions.count { moreIndicator }
+    }
+
+    private var moreIndicator: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 14)
     }
 
     private var searchLine: some View {
@@ -88,7 +109,7 @@ struct ActionMenuView: View {
             KeyCaps(action.keyLabel)
         }
         .padding(.horizontal, 10)
-        .frame(height: 38)
+        .frame(height: rowHeight)
         .background(
             // concentric with the menu's corners
             RoundedRectangle(cornerRadius: cornerRadius - padding, style: .continuous)

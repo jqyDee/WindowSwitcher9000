@@ -72,11 +72,16 @@ extension WindowSwitcherViewModel {
             : PanelAction(.toggleClipboardRecording, "Pause Clipboard Recording", icon: "pause.circle", keyLabel: "")
     }
 
+    static let initialActionMenuRows = 4
+    static let maxActionMenuRows = 6
+
     /// The menu's list: available actions matching the menu filter, best match first
-    /// (menu order without a filter, and between equal matches).
+    /// (menu order between equal matches). Without a filter, actions with a key come first.
     public var menuActions: [PanelAction] {
         let filter = actionFilter.trimmed
-        guard !filter.isEmpty else { return availableActions }
+        guard !filter.isEmpty else {
+            return availableActions.filter { !$0.keyLabel.isEmpty } + availableActions.filter { $0.keyLabel.isEmpty }
+        }
         return availableActions.enumerated()
             .filter { FuzzySearch.matches(text: $0.element.title, pattern: filter) }
             .map { (offset: $0.offset, action: $0.element,
@@ -158,19 +163,33 @@ extension WindowSwitcherViewModel {
 
     public func openActionMenu() {
         actionFilter = ""
-        actionSelection = 0
+        resetActionMenuScroll()
         isActionMenuOpen = true
     }
 
     public func closeActionMenu() {
         isActionMenuOpen = false
         actionFilter = ""
+        resetActionMenuScroll()
+    }
+
+    func resetActionMenuScroll() {
         actionSelection = 0
+        actionMenuTop = 0
+        actionMenuRows = Self.initialActionMenuRows
     }
 
     func moveActionSelection(by offset: Int) {
         let count = menuActions.count
         guard count > 0 else { return }
-        actionSelection = (actionSelection + offset + count) % count
+        let index = (actionSelection + offset + count) % count
+        actionSelection = index
+        // past the last visible row: grow by the rows needed, up to the maximum, then scroll
+        if index >= actionMenuTop + actionMenuRows {
+            actionMenuRows = min(index - actionMenuTop + 1, Self.maxActionMenuRows)
+            actionMenuTop = max(index - actionMenuRows + 1, 0)
+        } else if index < actionMenuTop {
+            actionMenuTop = index
+        }
     }
 }

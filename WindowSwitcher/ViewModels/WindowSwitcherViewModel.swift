@@ -68,9 +68,13 @@ public final class WindowSwitcherViewModel: ObservableObject {
     /// The ⌘K action menu. While it is open the search field edits `actionFilter` instead of `filterText`.
     @Published public internal(set) var isActionMenuOpen = false
     @Published public var actionFilter = "" {
-        didSet { actionSelection = 0 }
+        didSet { resetActionMenuScroll() }
     }
     @Published public var actionSelection = 0
+    /// The menu's visible rows: `actionMenuRows` of them from `actionMenuTop`. It opens with a few
+    /// and grows by one each time the selection moves past the last, up to a maximum; then it scrolls.
+    @Published public internal(set) var actionMenuTop = 0
+    @Published public internal(set) var actionMenuRows = WindowSwitcherViewModel.initialActionMenuRows
     @Published public var windows: [Window] = []
     @Published public var displayedWindows: [Window] = []
     @Published public var selectedIndex: Int = 0 {
