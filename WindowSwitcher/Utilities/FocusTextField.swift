@@ -34,6 +34,7 @@ class FocusTextField: NSTextField {
         case (36, _), (76, _): return .commandEnter  // Return, keypad Enter
         case (_, ","): return .commandComma
         case (_, "k"): return .commandK
+        case (_, "r"): return .commandR
         default: return nil
         }
     }

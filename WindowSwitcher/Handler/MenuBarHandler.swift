@@ -160,7 +160,7 @@ extension MenuBarHandler {
     
     @objc func resetPanelFrame() {
         Task { @MainActor in
-            FloatingPanelHandler.shared.resetPanelFrame()
+            FloatingPanelHandler.shared.resetPosition()
         }
         NotificationService.shared.dispatch(title: "Panel Location", message: "Panel location has been reset")
     }

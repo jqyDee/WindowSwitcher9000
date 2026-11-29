@@ -177,6 +177,10 @@ struct AppearanceSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // show the real panel while its size is changed
+        .onChange(of: panelWidth) { FloatingPanelHandler.shared.previewSizeChange() }
+        .onChange(of: panelHeight) { FloatingPanelHandler.shared.previewSizeChange() }
+        .onChange(of: previewRatio) { FloatingPanelHandler.shared.previewSizeChange() }
     }
 }
 

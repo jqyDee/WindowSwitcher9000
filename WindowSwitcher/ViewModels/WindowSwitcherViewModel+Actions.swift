@@ -39,6 +39,8 @@ extension WindowSwitcherViewModel {
             actions.append(clipboardRecordingAction)
         }
         actions.append(PanelAction(.settings, "Settings", icon: "gearshape", chord: .commandComma))
+        actions.append(PanelAction(.resetPosition, "Reset Panel Position",
+                                   icon: "arrow.up.and.down.and.arrow.left.and.right", chord: .commandR))
         // Esc (see handleEscape) steps back: it clears the input first, then on an empty field
         // leaves the mode, or closes the panel (as ⇧Esc below does, also for a mode opened by its hotkey).
         if !filterText.isEmpty {
@@ -127,6 +129,8 @@ extension WindowSwitcherViewModel {
             FloatingPanelHandler.shared.closePanel()
         case .toggleClipboardRecording:
             clipboard.isPaused.toggle()
+        case .resetPosition:
+            FloatingPanelHandler.shared.resetPosition()
         case .toggleDockIcon:
             MenuBarHandler.shared.toggleDockIconProgrammatically()
         case .toggleDebugMode:

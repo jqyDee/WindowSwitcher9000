@@ -14,6 +14,7 @@ public enum KeyChord: Hashable {
     case commandBackspace
     case commandComma
     case commandK
+    case commandR
     case shiftEscape
 
     public var symbol: String {
@@ -23,6 +24,7 @@ public enum KeyChord: Hashable {
         case .commandBackspace: return "⌘⌫"
         case .commandComma: return "⌘,"
         case .commandK: return "⌘K"
+        case .commandR: return "⌘R"
         case .shiftEscape: return "⇧Esc"
         }
     }
@@ -35,7 +37,7 @@ public struct PanelAction: Identifiable, Equatable {
         case enterClipboardMode, copyClip, toggleClipboardRecording
         case deleteEntry, leaveMode
         case clearInput, settings, closePanel
-        case toggleDockIcon, toggleDebugMode, quit
+        case resetPosition, toggleDockIcon, toggleDebugMode, quit
     }
 
     public let kind: Kind
