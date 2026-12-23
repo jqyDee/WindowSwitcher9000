@@ -7,6 +7,7 @@
 
 import SwiftUI
 import KeyboardShortcuts
+import ServiceManagement
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case about = "About"
@@ -98,6 +99,7 @@ struct GeneralSettingsView: View {
                 }
             }
             Section("System") {
+                LaunchAtLoginToggle()
                 Toggle("Hide Dock Icon", isOn: $isDockHidden)
                     .onChange(of: isDockHidden) { _, newValue in
                         // apply the value the toggle just stored (toggling here would undo it)
@@ -110,6 +112,53 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Registers the app as a login item (shared by Settings and the setup window). The state lives in
+/// macOS, not in UserDefaults, so the toggle also reflects changes made in System Settings.
+struct LaunchAtLoginToggle: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Launch at Login", isOn: Binding(
+                get: { status == .enabled || status == .requiresApproval },
+                set: { setEnabled($0) }
+            ))
+            if status == .requiresApproval {
+                HStack {
+                    Text("Allow WindowSwitcher in System Settings → General → Login Items.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Open…") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        // the user may change it in System Settings while this is open
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            status = SMAppService.mainApp.status
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Couldn't change the login item: \(error.localizedDescription)"
+        }
+        status = SMAppService.mainApp.status
     }
 }
 

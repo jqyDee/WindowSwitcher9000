@@ -2,7 +2,7 @@
 //  OnboardingView.swift
 //  WindowSwitcher
 //
-//  The setup window, in three steps: Accessibility, hotkeys and window service, preview.
+//  The setup window, in three steps: Accessibility, hotkeys, window service and login item, preview.
 //
 
 import SwiftUI
@@ -199,6 +199,16 @@ private struct SetupStep: View {
                 ForEach(services, id: \.key) { service in
                     serviceRow(service)
                 }
+            }
+
+            Section {
+                LaunchAtLoginToggle()
+            } header: {
+                Text("Startup")
+            } footer: {
+                Text("Starts WindowSwitcher when you log in, so the hotkeys always work.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
